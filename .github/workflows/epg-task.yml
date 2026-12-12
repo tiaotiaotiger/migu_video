@@ -1,11 +1,7 @@
-# 每日在北京时间 0 点～5 点之间至少生成并提交一次 epg.xml
-# （cron 为 UTC：北京时间 00:00–04:59 对应 UTC 前一日 16:00–20:59）
 name: epg-task
-
 on:
-  schedule:
-    # UTC 18:15 ≈ 北京时间 次日 02:15，落在凌晨 0–5 点窗口内
-    - cron: '15 18 * * *'
+  #schedule:
+    #- cron: '15 18 * * *'
   workflow_dispatch:
   repository_dispatch:
     types: [epg-task]
@@ -29,7 +25,7 @@ jobs:
       run: |
           pip install requests
 
-    - name: generate epg with Retry
+    - name: Generate epg with Retry
       uses: nick-fields/retry@v4
       with:
         timeout_minutes: 5
@@ -39,7 +35,7 @@ jobs:
         command: |
           python EPG.py
 
-    - name: CommitAndPush
+    - name: Commit and Push
       run: |
         REPO_NAME="${GITHUB_REPOSITORY#*/}"
         git config --global user.email "github@github.com"

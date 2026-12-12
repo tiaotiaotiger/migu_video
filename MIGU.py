@@ -60,7 +60,6 @@ channels_pid_json = "channels_pid.json"
 appVersion = "2600034600"
 
 # ---------- Apipost 凭证：仅 TOKEN / CLIENT_ID / MACHINE / WORKSPACE_ID 走环境变量 ----------
-# 本地：$env:APIPOST_TOKEN="..." ；Actions：Settings → Secrets → workflow env 注入
 def _env(name, default=""):
     return os.environ.get(name, default).strip()
 
@@ -87,7 +86,6 @@ def _require_apipost_creds():
     if missing:
         raise RuntimeError(
             "缺少 Apipost 环境变量: " + ", ".join(missing)
-            + "。请在本地设置或在 GitHub Actions Secrets + workflow env 中配置。"
         )
 
 

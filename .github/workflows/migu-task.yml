@@ -3,22 +3,29 @@ on:
   #schedule: 
     #- cron: 0 * * * *
   workflow_dispatch:
-  repository_dispatch: #允许外部触发,cf worker定时任务延迟在1分钟以内
+  repository_dispatch:
     types: [migu-task]
+
+concurrency:
+  group: migu-task
+  cancel-in-progress: true
+
 jobs:
   main:
     name: update migu
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # 总超时
+    timeout-minutes: 15
     permissions:
-      contents: write  # 允许推送代码
+      contents: write
     steps: 
     - name: Checkout code
       uses: actions/checkout@v7
+
     - name: Setup Python
       run: |
           pip install requests futures
-    - name: fetch and modify with Retry
+
+    - name: Generate migu with Retry
       uses: nick-fields/retry@v4
       env:
         APIPOST_TOKEN: ${{ secrets.APIPOST_TOKEN }}
@@ -34,21 +41,18 @@ jobs:
           python MIGU.py
           python sort_m3u.py
           
-    - name: CommitAndPush
+    - name: Commit and Push
       run: |
-        # 获取仓库名称（${VAR#*/} 是 Bash 的字符串操作，去掉 owner/ 前缀）
         REPO_NAME="${GITHUB_REPOSITORY#*/}"
         git config --global user.email "github@github.com"
         git config --global user.name "Github Actions"
         
-        # 克隆仓库（使用 HTTPS + TOKEN 避免权限问题）
         git clone "https://${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-        cd "$REPO_NAME" || exit 1  # 强制失败时退出
+        cd "$REPO_NAME" || exit 1
 
-        # 从上级目录移动文件到当前子目录
         [ -f "../migu.m3u" ] && mv ../migu.m3u ./migu.m3u || true
         [ -f "../channels_pid.json" ] && mv ../channels_pid.json ./channels_pid.json || true
-        
+
         git add .
         if git diff --cached --quiet; then
           echo "No changes to commit."
