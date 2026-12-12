@@ -5,9 +5,6 @@ import time
 import random
 import hashlib
 from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor
-
-thread_mum = 1  # 并发线程数（1 为顺序执行，减轻对代理/MG的突发压力）
 
 headers = {
     "Accept": "application/json, text/plain, */*",
@@ -53,17 +50,17 @@ LIVE = {
     '央视': '1ff892f2b5ab4a79be6e25b69d2f5d05',
     '卫视': '0847b3f6c08a4ca28f85ba5701268424'
 }
-PID_NOT=['608807419', '608807416', '609006446', '609006476', '609154345', '609006450', '884121956', '708869532']
+PID_NOT = {
+    "608807419", "608807416", "609006446", "609006476",
+    "609154345", "609006450", "884121956", "708869532",
+}
 
 path = 'mig.m3u'
 channels_pid_json = "channels_pid.json"
 appVersion = "2600034600"
-All_Live = []
-# 央视、卫视：频道显示名 -> 直播 pID（与 mig.m3u 中 tvg-name / tvg-id 一致；供 EPG.py 使用）
-channel_pid_map = {}
 
-# ---------- Apipost 凭证：优先读环境变量 / GitHub Secrets，勿把 token 写进仓库 ----------
-# 本地：$env:APIPOST_TOKEN="..." ；Actions：Settings → Secrets → 再在 workflow env 注入
+# ---------- Apipost 凭证：仅 TOKEN / CLIENT_ID / MACHINE / WORKSPACE_ID 走环境变量 ----------
+# 本地：$env:APIPOST_TOKEN="..." ；Actions：Settings → Secrets → workflow env 注入
 def _env(name, default=""):
     return os.environ.get(name, default).strip()
 
@@ -72,23 +69,10 @@ APIPOST_TOKEN = _env("APIPOST_TOKEN")
 APIPOST_CLIENT_ID = _env("APIPOST_CLIENT_ID")
 APIPOST_MACHINE = _env("APIPOST_MACHINE")
 APIPOST_WORKSPACE_ID = _env("APIPOST_WORKSPACE_ID")
-APIPOST_PROJECT_ID = _env("APIPOST_PROJECT_ID") or APIPOST_WORKSPACE_ID
-APIPOST_TARGET_ID = _env("APIPOST_TARGET_ID", "3c5fd6a9786002")
-APIPOST_COOKIE_EXTRA = _env("APIPOST_COOKIE_EXTRA")
-APIPOST_VERSION = _env("APIPOST_VERSION", "8.2.6")
-APIPOST_PROXY_URL = _env("APIPOST_PROXY_URL", "https://workspace.apipost.net/proxy/v2/http")
 
 
 def _apipost_referer():
-    wid = APIPOST_WORKSPACE_ID or "0"
-    return f"https://workspace.apipost.net/{wid}/apis"
-
-
-def _apipost_cookie():
-    parts = [f"apipost-token={APIPOST_TOKEN}"]
-    if APIPOST_COOKIE_EXTRA:
-        parts.append(APIPOST_COOKIE_EXTRA)
-    return "; ".join(parts)
+    return f"https://workspace.apipost.net/{APIPOST_WORKSPACE_ID}/apis"
 
 
 def _require_apipost_creds():
@@ -115,7 +99,6 @@ def _get_http_session():
     global _http_session
     if _http_session is None:
         _http_session = requests.Session()
-    # requests.Session 非线程安全；当前 thread_mum=1 无并发写 Session。若增大线程数请改用每线程 Session 或加锁。
     return _http_session
 
 
@@ -146,6 +129,7 @@ _COLLECTION_REQUEST_STATIC_TAIL = {
 }
 
 _COLLECTION_ITEM_META = {
+    "target_id": "3c5fd6a9786002",
     "target_type": "api",
     "parent_id": "0",
     "name": "MIGU",
@@ -201,21 +185,9 @@ def _build_apipost_body(header_parameter, query_parameter, url):
     }
     collection_item = {
         **_COLLECTION_ITEM_META,
-        "target_id": APIPOST_TARGET_ID,
         "request": collection_request,
         "url": url,
     }
-    test_events = [
-        {
-            "type": "api",
-            "data": {
-                "target_id": APIPOST_TARGET_ID,
-                "project_id": APIPOST_PROJECT_ID or APIPOST_WORKSPACE_ID,
-                "parent_id": "0",
-                "target_type": "api",
-            },
-        }
-    ]
     return {
         "option": {
             "scene": "http_request",
@@ -229,7 +201,17 @@ def _build_apipost_body(header_parameter, query_parameter, url):
             "collection": [collection_item],
             "database_configs": {},
         },
-        "test_events": test_events,
+        "test_events": [
+            {
+                "type": "api",
+                "data": {
+                    "target_id": "3c5fd6a9786002",
+                    "project_id": "57a21612a051000",
+                    "parent_id": "0",
+                    "target_type": "api",
+                },
+            }
+        ],
     }
 
 
@@ -330,7 +312,6 @@ def get_content(pid, rate_type=None, http_debug_label=None):
     请求MG playurl。rate_type 为 None 时：广东卫视默认 2，其余默认 3。
     传入具体档位则强制使用该 rateType（用于失败后的清晰度回退）。
     """
-    _require_apipost_creds()
     _headers = {
         "accept": "application/json, text/plain, */*",
         "accept-language": "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6",
@@ -340,7 +321,7 @@ def get_content(pid, rate_type=None, http_debug_label=None):
         "apipost-platform": "Win",
         "apipost-terminal": "web",
         "apipost-token": APIPOST_TOKEN,
-        "apipost-version": APIPOST_VERSION,
+        "apipost-version": "8.2.6",
         "cache-control": "no-cache",
         "content-type": "application/json",
         "pragma": "no-cache",
@@ -351,7 +332,7 @@ def get_content(pid, rate_type=None, http_debug_label=None):
         "sec-fetch-dest": "empty",
         "sec-fetch-mode": "cors",
         "sec-fetch-site": "same-origin",
-        "cookie": _apipost_cookie(),
+        "cookie": f"apipost-token={APIPOST_TOKEN}",
         "Referer": _apipost_referer(),
         "Referrer-Policy": "strict-origin-when-cross-origin"
     }
@@ -416,7 +397,7 @@ def get_content(pid, rate_type=None, http_debug_label=None):
     body = _build_apipost_body(header_parameter, query_parameter, URL)
 
     body_str = json.dumps(body, separators=(",", ":"))
-    proxy_url = APIPOST_PROXY_URL
+    proxy_url = "https://workspace.apipost.net/proxy/v2/http"
 
     resp = _get_http_session().post(proxy_url, headers=_headers, data=body_str, timeout=15)
     
@@ -456,22 +437,23 @@ def get_content(pid, rate_type=None, http_debug_label=None):
 
 def get_content_with_fallback(pid, channel_name=""):
     """
-    部分卫视在 rateType=3 时偶发无 url；按清晰度回退并重试同一档位，提高成功率。
-    广东卫视优先 2，其余优先 3。
+    按清晰度回退取流。广东卫视优先 2，其余优先 3。
+    - 策略拒绝（版权/地域）：立即停止，不换档、不重试
+    - 业务返回无 url：每个 rateType 只试 1 次，换下一档
+    - 网络/解析异常：同一 rateType 最多再试 1 次
     """
     if pid == "608831231":
         rate_candidates = ["2", "3", "1"]
     else:
         rate_candidates = ["3", "2", "1"]
 
-    last_resp = None
     last_err = None
     for ri, rt in enumerate(rate_candidates):
+        # 无 url 不重试同档；仅请求异常时同档再试一次
         for attempt in range(2):
             try:
                 time.sleep(0.08 + random.random() * 0.22)
                 resp_data = get_content(pid, rate_type=rt, http_debug_label=channel_name or None)
-                last_resp = resp_data
                 raw_url, _ = _play_url_from_response(resp_data)
                 if raw_url:
                     if ri > 0 or attempt > 0:
@@ -479,45 +461,56 @@ def get_content_with_fallback(pid, channel_name=""):
                         print(f"[回退/重试] 频道 [{tag}] rateType={rt} 第{attempt + 1}次 → 拿到播放地址")
                     return resp_data
                 if _is_playurl_denied_by_policy(resp_data):
-                    tag = channel_name or pid
-                    #print(f"--- playurl 策略拒绝 频道 [{tag}] pID={pid}（不再换 rateType 重试）---")
-                    #print(json.dumps(last_resp, ensure_ascii=False, indent=2))
                     raise PlayurlDenied(_format_playurl_denial(resp_data))
+                # 有响应但无播放地址：换下一清晰度，不重试本档
+                break
             except PlayurlDenied:
                 raise
             except Exception as e:
                 last_err = e
                 tag = channel_name or pid
                 print(f"[重试] 频道 [{tag}] rateType={rt} 第{attempt + 1}次 请求异常: {e}")
-            time.sleep(0.35 + random.random() * 0.35)
-    if last_resp is not None:
-        tag = channel_name or pid
-        #print(f"--- playurl 仍无地址（分类参考）频道 [{tag}] pID={pid} 最后一次响应 ---")
-        #print(json.dumps(last_resp, ensure_ascii=False, indent=2))
+                if attempt == 0:
+                    time.sleep(0.35 + random.random() * 0.35)
+                    continue
+                break
     raise ValueError("接口未返回播放地址 url（已尝试 rateType 回退与重试）") from last_err
 
 
 def getddCalcu720p(url, pID):
-    puData = url.split("&puData=")[1]
+    if "&puData=" not in url:
+        raise ValueError("播放地址缺少 puData 参数")
+    puData = url.split("&puData=", 1)[1]
+    if not puData:
+        raise ValueError("播放地址 puData 为空")
+    if not pID or len(pID) <= 6:
+        raise ValueError(f"pID 无效，无法计算 ddCalcu: {pID!r}")
+
     keys = "cdabyzwxkl"
+    ymd = format_date_ymd()
+    key_from_date = keys[int(ymd[2])]
+    key_from_pid = keys[int(pID[6])]
+    n = len(puData)
     ddCalcu = []
-    for i in range(0, int(len(puData) / 2)):
-        ddCalcu.append(puData[int(len(puData)) - i - 1])
+    for i in range(n // 2):
+        ddCalcu.append(puData[n - i - 1])
         ddCalcu.append(puData[i])
         if i == 1:
             ddCalcu.append("v")
-        if i == 2:
-            ddCalcu.append(keys[int(format_date_ymd()[2])])
-        if i == 3:
-            ddCalcu.append(keys[int(pID[6])])
-        if i == 4:
+        elif i == 2:
+            ddCalcu.append(key_from_date)
+        elif i == 3:
+            ddCalcu.append(key_from_pid)
+        elif i == 4:
             ddCalcu.append("a")
     return f'{url}&ddCalcu={"".join(ddCalcu)}&sv=10004&ct=android'
 
 
-def append_All_Live(live, flag, data):
+def build_channel_entry(live, data):
+    """取流并生成一条 m3u 条目；失败返回 None。"""
+    name = data.get("name", "")
     try:
-        respData = get_content_with_fallback(data["pID"], data.get("name", ""))
+        respData = get_content_with_fallback(data["pID"], name)
         raw_url, url_info = _play_url_from_response(respData)
         if not raw_url:
             raise ValueError("接口未返回播放地址 url")
@@ -525,20 +518,25 @@ def append_All_Live(live, flag, data):
 
         playurl = getddCalcu720p(raw_url, real_pid)
         rate = url_info.get("rateType", "未知")
+        logo = (data.get("pics") or {}).get("highResolutionH", "")
 
-        pics = data.get("pics") or {}
-        logo = pics.get("highResolutionH", "")
-
-        content = f'#EXTINF:-1 tvg-id="{data["pID"]}" tvg-name="{data["name"]}" tvg-logo="{logo}" group-title="{live}",{data["name"]}\n{playurl}\n'
-        All_Live[flag] = content
-        print(f'频道 [{data["name"]}] rateType={rate} → 更新成功')
+        # tvg-id 使用直播 pID，与 epg.xml 的 channel id 对齐；tvg-name 为人可读名称
+        content = (
+            f'#EXTINF:-1 tvg-id="{data["pID"]}" tvg-name="{name}" '
+            f'tvg-logo="{logo}" group-title="{live}",{name}\n{playurl}\n'
+        )
+        print(f"频道 [{name}] rateType={rate} → 更新成功")
+        return content
     except Exception as e:
-        print(f'频道 [{data["name"]}] 更新失败！ ERROR: {e}')
+        print(f"频道 [{name}] 更新失败！ ERROR: {e}")
+        return None
 
 
 def update(live, url):
-    global All_Live, channel_pid_map
-    pool = ThreadPoolExecutor(thread_mum)
+    """
+    拉取某分类频道列表并顺序取流。
+    返回 (m3u条目列表, 频道名->pID 映射)。
+    """
     resp = _get_http_session().get(url, headers=headers, timeout=15)
     response = resp.json()
     if _http_debug_enabled():
@@ -546,39 +544,40 @@ def update(live, url):
             f"[节目单] GET {url}  status={resp.status_code}  分类={live}",
             json.dumps(response, ensure_ascii=False, indent=2),
         )
-    dataList = response["body"]["dataList"]
+    dataList = (response.get("body") or {}).get("dataList") or []
+    entries = []
+    pid_map = {}
     for data in dataList:
-        if data["pID"] in PID_NOT:
+        pid = data.get("pID")
+        if not pid or pid in PID_NOT:
             continue
-        channel_pid_map[data["name"]] = data["pID"]
-        # 必须用当前列表长度作为下标：跳过 PID_NOT 时 enumerate 的下标会与 append 次数不一致
-        idx = len(All_Live)
-        All_Live.append("")
-        pool.submit(append_All_Live, live, idx, data)
-    pool.shutdown()
+        name = data.get("name") or ""
+        if name:
+            pid_map[name] = pid
+        entry = build_channel_entry(live, data)
+        if entry:
+            entries.append(entry)
+    return entries, pid_map
 
 
 def main():
-    global All_Live, channel_pid_map
-    All_Live = []
-    channel_pid_map.clear()
+    _require_apipost_creds()
 
     header = (
         r'#EXTM3U x-tvg-url="https://gh-proxy.org/https://raw.githubusercontent.com/tiaotiaotiger/migu_video/refs/heads/main/epg.xml" catchup="append" catchup-source="&playbackbegin=${(b)yyyyMMddHHmmss}&playbackend=${(e)yyyyMMddHHmmss}"'
         + "\n"
     )
 
+    all_entries = []
+    channel_pid_map = {}
     for live in lives:
         print(f"\n分类 ----- [{live}] ----- 开始更新...")
         url = f'https://program-sc.miguvideo.com/live/v2/tv-data/{LIVE[live]}'
-        update(live, url)
-    
-    chunks = []
-    for content in All_Live:
-        if content:
-            chunks.append(content)
-    writefile(path, header + "".join(chunks))
-    
+        entries, pid_map = update(live, url)
+        all_entries.extend(entries)
+        channel_pid_map.update(pid_map)
+
+    writefile(path, header + "".join(all_entries))
     print("\n全部更新完成！m3u 文件已生成：", path)
 
     write_channels_pid_json(channels_pid_json, channel_pid_map)

@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 根据 channels_pid.json（频道显示名 -> 咪咕直播 pID）拉取当日节目单，生成 epg.xml。
+channel id / programme@channel 使用 pID（与 m3u tvg-id 对齐），display-name 为频道名。
 可单独运行，不依赖 MIGU.py。
 
 示例：
@@ -135,15 +136,22 @@ def fetch_day_programmes(pid: str, yyyymmdd: str, channel_label: str = "") -> li
 
 
 def build_epg_xml(mapping: dict, yyyymmdd: str) -> str:
+    """
+    mapping: 频道显示名 -> 直播 pID。
+    XMLTV 的 channel id / programme@channel 使用 pID，与 m3u 的 tvg-id 对齐；
+    display-name 仍用频道显示名。
+    """
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<tv generator-info-name="Tak" generator-info-url="https://github.com/develop202/migu_video">',
     ]
     for name, pid in mapping.items():
         pid = str(pid).strip()
-        nid = _xml_escape_attr(name)
+        if not pid:
+            continue
+        cid = _xml_escape_attr(pid)
         dname = _xml_escape_text(name)
-        lines.append(f'    <channel id="{nid}">')
+        lines.append(f'    <channel id="{cid}">')
         lines.append(f'        <display-name lang="zh">{dname}</display-name>')
         lines.append("    </channel>")
         try:
@@ -158,10 +166,10 @@ def build_epg_xml(mapping: dict, yyyymmdd: str) -> str:
             et = ms_to_xmltv_time(p.get("endTime"))
             if not st or not et:
                 continue
-            lines.append(f'    <programme channel="{nid}" start="{st}" stop="{et}">')
+            lines.append(f'    <programme channel="{cid}" start="{st}" stop="{et}">')
             lines.append(f'        <title lang="zh">{_xml_escape_text(title)}</title>')
             lines.append("    </programme>")
-        print(f"[EPG] 频道 [{name}] 节目条数: {len(progs)}")
+        print(f"[EPG] 频道 [{name}] pID={pid} 节目条数: {len(progs)}")
     lines.append("</tv>")
     return "\n".join(lines) + "\n"
 
