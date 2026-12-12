@@ -7,36 +7,53 @@ on:
     # UTC 18:15 ≈ 北京时间 次日 02:15，落在凌晨 0–5 点窗口内
     - cron: '15 18 * * *'
   workflow_dispatch:
+  repository_dispatch:
+    types: [epg-task]
 
 concurrency:
   group: epg-task
   cancel-in-progress: true
 
 jobs:
-  epg:
-    name: Generate EPG
+  main:
+    name: update epg
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+    - name: Checkout code
+      uses: actions/checkout@v7
 
-      - name: Install dependencies
-        run: pip install requests
+    - name: Setup Python
+      run: |
+          pip install requests
 
-      - name: Run EPG.py
-        run: python EPG.py
+    - name: generate epg with Retry
+      uses: nick-fields/retry@v4
+      with:
+        timeout_minutes: 5
+        max_attempts: 2
+        retry_on: timeout
+        retry_wait_seconds: 30
+        command: |
+          python EPG.py
 
-      - name: Commit and push
-        run: |
-          git config user.email "github@github.com"
-          git config user.name "Github Actions"
-          git add epg.xml
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-          else
-            git commit -m "Update: $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S')"
-            git push origin main
-          fi
+    - name: CommitAndPush
+      run: |
+        REPO_NAME="${GITHUB_REPOSITORY#*/}"
+        git config --global user.email "github@github.com"
+        git config --global user.name "Github Actions"
+
+        git clone "https://${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+        cd "$REPO_NAME" || exit 1
+
+        [ -f "../epg.xml" ] && mv ../epg.xml ./epg.xml || true
+
+        git add .
+        if git diff --cached --quiet; then
+          echo "No changes to commit."
+        else
+          git commit -m "Update: $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S')"
+          git push origin main
+        fi
