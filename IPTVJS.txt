@@ -315,8 +315,8 @@ CCTV17,http://ott.mobaibox.com/PLTV/3/224/3221228407/index.m3u8
 纪实科教,http://ott.mobaibox.com/PLTV/3/224/3221227699/index.m3u8
 纪实科教,http://[2409:8087:2001:20:2800:0:df6e:eb0e]/wh7f454c46tw1542052607_1430934483/ott.mobaibox.com/PLTV/3/224/3221227699/index.m3u8?icpid=3&RTS=1669704438&from=40&popid=40&hms_devid=2111&prioritypopid=40&vqe=3
 精彩剧集,http://ott.mobaibox.com/PLTV/3/224/3221228465/index.m3u8
-黑莓电影,http://ott.mobaibox.com/PLTV/3/224/3221225567/index.m3u8
 黑莓电影,http://ott.mobaibox.com/PLTV/3/224/3221227520/index.m3u8
+黑莓电影,http://ott.mobaibox.com/PLTV/3/224/3221225567/index.m3u8
 黑莓动画,http://ott.mobaibox.com/PLTV/3/224/3221225555/index.m3u8
 黑莓动画,http://ott.mobaibox.com/PLTV/3/224/3221227523/index.m3u8
 NewTV海外剧场,http://ott.mobaibox.com/PLTV/3/224/3221227539/index.m3u8
